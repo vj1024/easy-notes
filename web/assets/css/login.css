@@ -16,9 +16,10 @@
             --charcoal: #37352f;
             --slate: #5d5b54;
             --steel: #787671;
-            --stone: #a4a097;
+            --stone: #73706a;
             --muted: #bbb8b1;
             --semantic-error: #e03131;
+            --error-bg: #fdecea;
         }
 
         :root[data-theme="dark"] {
@@ -36,23 +37,23 @@
             --charcoal: #d4d2cc;
             --slate: #a8a59f;
             --steel: #8b8985;
-            --stone: #6b6964;
+            --stone: #8b8985;
             --muted: #4a4845;
             --semantic-error: #ff6b6b;
+            --error-bg: #3d1a1a;
         }
 
         /* 主题切换按钮 */
         .theme-toggle {
             position: fixed;
-            top: 16px;
             right: 16px;
-            width: 36px;
-            height: 36px;
+            top: calc(16px + env(safe-area-inset-top));
+            width: 44px;
+            height: 44px;
             border: none;
-            border-radius: 10px;
+            border-radius: 12px;
             background: rgba(255,255,255,0.1);
-            color: rgba(255,255,255,0.6);
-            font-size: 16px;
+            color: rgba(255,255,255,0.75);
             cursor: pointer;
             display: flex;
             align-items: center;
@@ -100,7 +101,6 @@
             display: inline-flex;
             align-items: center;
             justify-content: center;
-            font-size: 24px;
             color: var(--on-primary);
             margin-bottom: 16px;
             box-shadow: 0 4px 12px rgba(86, 69, 212, 0.3);
@@ -116,7 +116,7 @@
 
         .brand-tagline {
             font-size: 14px;
-            color: rgba(255, 255, 255, 0.5);
+            color: rgba(255, 255, 255, 0.65);
             line-height: 1.5;
         }
 
@@ -209,25 +209,51 @@
             margin-top: 12px;
             display: none;
             padding: 10px 14px;
-            background: #fdecea;
+            background: var(--error-bg);
             border-radius: 8px;
             line-height: 1.5;
         }
 
         .error-message.visible {
             display: block;
+            animation: shake 0.3s ease-in-out;
         }
+
+        @keyframes shake {
+            25% { transform: translateX(-4px); }
+            75% { transform: translateX(4px); }
+        }
+
+        .i { width: 18px; height: 18px; }
+        .brand-logo .i { width: 24px; height: 24px; }
+
+        button:focus-visible {
+            outline: 2px solid var(--primary);
+            outline-offset: 2px;
+        }
+
+        .theme-toggle:focus-visible { outline-color: #fff; }
 
         .footer-text {
             text-align: center;
             margin-top: 24px;
             font-size: 12px;
-            color: rgba(255, 255, 255, 0.35);
+            color: rgba(255, 255, 255, 0.5);
         }
 
         @media (max-width: 480px) {
             .login-card {
                 padding: 24px;
                 border-radius: 12px;
+            }
+
+            .form-group input { font-size: 16px; } /* 防止 iOS 聚焦时自动缩放 */
+            .login-button { font-size: 15px; }
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+            *, *::before, *::after {
+                animation-duration: 0.01ms !important;
+                transition-duration: 0.01ms !important;
             }
         }

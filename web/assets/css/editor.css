@@ -15,7 +15,7 @@
             --charcoal: #37352f;
             --slate: #5d5b54;
             --steel: #787671;
-            --stone: #a4a097;
+            --stone: #73706a;
             --muted: #bbb8b1;
             --semantic-success: #1aae39;
             --semantic-warning: #dd5b00;
@@ -48,8 +48,8 @@
             --ink: #e8e6e3;
             --charcoal: #d4d2cc;
             --slate: #a8a59f;
-            --steel: #8b8985;
-            --stone: #6b6964;
+            --steel: #9a978f;
+            --stone: #8b8985;
             --muted: #4a4845;
             --semantic-success: #2dd966;
             --semantic-warning: #ff8c42;
@@ -70,6 +70,28 @@
         }
 
         * { box-sizing: border-box; margin: 0; padding: 0; }
+
+        /* ====== SVG 图标 ====== */
+        .i {
+            width: 16px;
+            height: 16px;
+            flex-shrink: 0;
+            display: inline-block;
+            vertical-align: middle;
+        }
+
+        /* ====== 键盘焦点 ====== */
+        button:focus-visible,
+        [role="menuitem"]:focus-visible,
+        .jstree-anchor:focus-visible {
+            outline: 2px solid var(--primary);
+            outline-offset: 2px;
+        }
+
+        .jstree-default .jstree-anchor:focus { outline: none; }
+        .jstree-default .jstree-anchor:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+
+        button { -webkit-tap-highlight-color: transparent; }
 
         body {
             font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
@@ -193,9 +215,8 @@
             color: var(--semantic-error);
         }
 
-        .action-btn .icon {
-            font-size: 14px;
-        }
+        .action-btn:active,
+        .theme-toggle:active { transform: scale(0.96); }
 
         .sidebar-brand-left {
             display: flex;
@@ -211,9 +232,10 @@
             display: flex;
             align-items: center;
             justify-content: center;
-            font-size: 12px;
             color: var(--on-primary);
         }
+
+        .sidebar-brand-logo .i { width: 13px; height: 13px; }
 
         .sidebar-brand-name {
             font-size: 14px;
@@ -244,9 +266,11 @@
             top: 50%;
             transform: translateY(-50%);
             color: var(--stone);
-            font-size: 13px;
+            display: flex;
             pointer-events: none;
         }
+
+        .search-input-wrap .search-icon .i { width: 14px; height: 14px; }
 
         .search-input {
             width: 100%;
@@ -271,9 +295,8 @@
 
         .search-stats {
             padding: 4px 8px;
-            font-size: 11px;
+            font-size: 12px;
             color: var(--stone);
-            font-style: italic;
         }
 
         /* 文件树 */
@@ -343,7 +366,7 @@
         }
 
         .save-indicator {
-            font-size: 11px;
+            font-size: 12px;
             color: var(--stone);
             display: flex;
             align-items: center;
@@ -374,7 +397,7 @@
             padding: 6px 16px;
             background: var(--surface);
             border-top: 1px solid var(--hairline-soft);
-            font-size: 11px;
+            font-size: 12px;
             color: var(--stone);
             flex-shrink: 0;
             display: flex;
@@ -403,10 +426,12 @@
             display: flex;
             align-items: center;
             justify-content: center;
-            font-size: 36px;
+            color: var(--primary);
             margin-bottom: 20px;
             border: 1px solid var(--hairline);
         }
+
+        .empty-state-icon .i { width: 34px; height: 34px; stroke-width: 1.5; }
 
         .empty-state h3 {
             font-size: 16px;
@@ -495,6 +520,8 @@
             z-index: 10000;
             min-width: 180px;
             display: none;
+            animation: pop-in 0.12s ease-out;
+            transform-origin: top left;
         }
 
         .ctx-item {
@@ -505,9 +532,12 @@
             border-radius: 6px;
             display: flex;
             align-items: center;
-            gap: 8px;
+            gap: 10px;
             transition: background 0.1s;
         }
+
+        .ctx-item .i { width: 15px; height: 15px; color: var(--steel); }
+        .ctx-item.danger .i { color: currentColor; }
 
         .ctx-item:hover { background: var(--surface); }
 
@@ -542,6 +572,13 @@
             max-width: 90vw;
             box-shadow: 0 8px 40px rgba(0,0,0,0.2);
         }
+
+        .modal-overlay.active { animation: fade-in 0.15s ease-out; }
+        .modal-overlay.active .modal { animation: pop-in 0.18s cubic-bezier(0.2, 0.9, 0.3, 1.2); }
+
+        @keyframes fade-in { from { opacity: 0; } }
+        @keyframes pop-in { from { opacity: 0; transform: scale(0.96); } }
+        @keyframes sheet-in { from { transform: translateY(24px); opacity: 0; } }
 
         .modal h3 {
             font-size: 15px;
@@ -684,7 +721,24 @@
             line-height: 28px !important;
         }
 
-        .jstree-default .jstree-themeicon { font-size: 12px; }
+        /* 文件树图标：用 Lucide SVG 替换 jsTree 默认位图 */
+        .jstree-default .jstree-themeicon.jstree-folder,
+        .jstree-default .jstree-themeicon.jstree-file {
+            background: var(--steel) !important;
+            -webkit-mask: var(--tree-icon) center / 16px no-repeat;
+            mask: var(--tree-icon) center / 16px no-repeat;
+        }
+
+        .jstree-default .jstree-themeicon.jstree-folder {
+            background: var(--primary) !important;
+            --tree-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z'/%3E%3C/svg%3E");
+        }
+
+        .jstree-default .jstree-themeicon.jstree-file {
+            --tree-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z'/%3E%3Cpath d='M14 2v4a2 2 0 0 0 2 2h4'/%3E%3C/svg%3E");
+        }
+
+        .jstree-default .jstree-clicked .jstree-themeicon.jstree-file { background: currentColor !important; }
 
         /* ====== 滚动条 ====== */
         ::-webkit-scrollbar { width: 8px; height: 8px; }
@@ -836,18 +890,21 @@
         .mobile-toggle {
             display: none;
             position: fixed;
-            top: calc(2px + env(safe-area-inset-top));
-            left: calc(10px + env(safe-area-inset-left));
+            top: env(safe-area-inset-top);
+            left: calc(6px + env(safe-area-inset-left));
             z-index: 999;
-            background: var(--primary);
-            color: var(--on-primary);
+            background: transparent;
+            color: var(--charcoal);
             border: none;
             border-radius: 10px;
-            width: 40px; height: 40px;
-            font-size: 17px;
+            width: 44px; height: 44px;
             cursor: pointer;
-            box-shadow: 0 2px 8px rgba(0,0,0,0.15);
         }
+
+        .mobile-toggle:active { background: var(--surface); }
+        .mobile-toggle .i,
+        .mobile-actions-toggle .i { width: 20px; height: 20px; }
+        .sidebar-close .i { width: 22px; height: 22px; }
 
         .overlay-backdrop {
             position: fixed;
@@ -869,12 +926,13 @@
             .sidebar {
                 position: fixed !important;
                 top: 0; left: 0;
-                width: 100vw !important;
+                width: min(86vw, 360px) !important;
                 height: var(--app-height, 100dvh) !important;
+                box-shadow: 0 0 40px rgba(0, 0, 0, 0.18);
                 max-width: none !important;
                 z-index: 1001 !important;
                 transform: translateX(-100%);
-                transition: transform 0.25s ease;
+                transition: transform 0.28s cubic-bezier(0.2, 0.8, 0.2, 1);
             }
 
             .sidebar.sidebar-open { transform: translateX(0); }
@@ -888,7 +946,6 @@
                 align-items: center;
                 justify-content: center;
                 border-radius: 8px;
-                font-size: 26px;
             }
 
             .sidebar-close:hover { background: var(--surface); }
@@ -896,8 +953,8 @@
             .editor-area { min-width: 0; width: 100%; }
 
             .editor-topbar {
-                min-height: calc(40px + env(safe-area-inset-top));
-                padding: calc(2px + env(safe-area-inset-top)) 8px 2px 56px;
+                min-height: calc(44px + env(safe-area-inset-top));
+                padding: env(safe-area-inset-top) 4px 0 54px;
                 gap: 6px;
             }
 
@@ -907,7 +964,7 @@
             }
 
             .breadcrumb {
-                font-size: 12px;
+                font-size: 14px;
                 min-width: 0;
                 max-width: 100%;
                 display: block;
@@ -921,14 +978,15 @@
 
             .mobile-actions-toggle {
                 display: flex;
-                width: 40px;
-                height: 40px;
+                width: 44px;
+                height: 44px;
                 align-items: center;
                 justify-content: center;
                 flex-shrink: 0;
                 border-radius: 8px;
-                font-size: 22px;
             }
+
+            .mobile-actions-toggle:active { background: var(--surface); }
 
             .save-indicator {
                 min-width: 24px;
@@ -949,8 +1007,9 @@
             .sidebar-actions { flex-wrap: wrap; }
             .action-btn,
             .theme-toggle {
-                min-height: 40px;
-                min-width: 40px;
+                min-height: 44px;
+                min-width: 44px;
+                font-size: 13px;
             }
 
             .search-input {
@@ -979,6 +1038,7 @@
                 min-width: 0;
                 padding: 8px;
                 border-radius: 16px;
+                animation: sheet-in 0.2s ease-out;
             }
 
             .context-menu.mobile-sheet .ctx-item {
@@ -999,6 +1059,8 @@
                 padding: 20px 16px calc(16px + env(safe-area-inset-bottom));
                 border-radius: 18px 18px 12px 12px;
             }
+
+            .modal-overlay.active .modal { animation: sheet-in 0.22s cubic-bezier(0.2, 0.8, 0.2, 1); }
 
             .modal input {
                 height: 48px;
@@ -1040,5 +1102,13 @@
 
         @media (max-width: 400px) {
             .sidebar-actions { flex-wrap: wrap; }
-            .modal { min-width: 300px; padding: 20px; }
+            .modal-actions button { flex: 1; }
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+            *, *::before, *::after {
+                animation-duration: 0.01ms !important;
+                animation-iteration-count: 1 !important;
+                transition-duration: 0.01ms !important;
+            }
         }

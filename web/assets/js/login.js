@@ -12,9 +12,8 @@
         function updateThemeIcon() {
             const btn = document.getElementById('theme-toggle');
             const stored = getStoredTheme();
-            if (stored === 'auto') btn.textContent = '🖥';
-            else if (resolveTheme(stored) === 'dark') btn.textContent = '🌙';
-            else btn.textContent = '☀';
+            const name = stored === 'auto' ? 'monitor' : resolveTheme(stored) === 'dark' ? 'moon' : 'sun';
+            btn.innerHTML = '<svg class="i" aria-hidden="true"><use href="#i-' + name + '"/></svg>';
         }
         document.getElementById('theme-toggle').addEventListener('click', function() {
             const current = getStoredTheme();

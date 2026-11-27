@@ -23,6 +23,11 @@ function resolveTheme(theme) {
     return theme;
 }
 
+// 文件名、服务器返回内容拼进 HTML 前必须转义
+function escapeHtml(str) {
+    return String(str).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
 function getVditorThemeName(resolved) { return resolved === 'dark' ? 'dark' : 'classic'; }
 
 // 立即应用主题
@@ -50,9 +55,8 @@ function updateThemeToggleIcon() {
     const btn = document.getElementById('theme-toggle');
     if (!btn) return;
     const stored = getStoredTheme();
-    if (stored === 'auto') btn.textContent = '🖥';
-    else if (resolveTheme(stored) === 'dark') btn.textContent = '🌙';
-    else btn.textContent = '☀';
+    const name = stored === 'auto' ? 'monitor' : resolveTheme(stored) === 'dark' ? 'moon' : 'sun';
+    btn.innerHTML = '<svg class="i" aria-hidden="true"><use href="#i-' + name + '"/></svg>';
 }
 
 function cycleTheme() {
@@ -245,7 +249,7 @@ $(function () {
         } else {
             const filePath = buildFilePath(node);
             updateBreadcrumb(filePath, true);
-            $('#vditor-container').html('<div class="empty-state"><div class="empty-state-icon">📁</div><h3>' + node.text + '</h3><p>选择文件夹内的文件进行编辑</p></div>');
+            $('#vditor-container').html('<div class="empty-state"><div class="empty-state-icon"><svg class="i" aria-hidden="true"><use href="#i-folder"/></svg></div><h3>' + escapeHtml(node.text) + '</h3><p>选择文件夹内的文件进行编辑</p></div>');
             destroyActiveEditor();
             clearSaveInterval(); currentFile = null; isDirty = false;
         }
@@ -286,7 +290,7 @@ $(function () {
             })
             .catch(function (e) {
                 if (e.status !== 401) {
-                    $('#vditor-container').html('<div class="error-box">加载失败: ' + (e.responseText || '未知错误') + '</div>');
+                    $('#vditor-container').html('<div class="error-box">加载失败: ' + escapeHtml(e.responseText || '未知错误') + '</div>');
                     $('#status-left').text('加载失败');
                 }
             });
@@ -306,7 +310,7 @@ $(function () {
             })
             .catch(function (e) {
                 if (e.status !== 401) {
-                    $('#vditor-container').html('<div class="error-box">加载失败: ' + (e.responseText || '未知错误') + '</div>');
+                    $('#vditor-container').html('<div class="error-box">加载失败: ' + escapeHtml(e.responseText || '未知错误') + '</div>');
                     $('#status-left').text('加载失败');
                 }
             });
@@ -317,7 +321,7 @@ $(function () {
         let html = '';
         parts.forEach((p, i) => {
             if (i > 0) html += '<span class="sep">/</span>';
-            html += `<span${i === parts.length - 1 ? ' class="current"' : ''}>${p}</span>`;
+            html += `<span${i === parts.length - 1 ? ' class="current"' : ''}>${escapeHtml(p)}</span>`;
         });
         $('#breadcrumb').html(html);
     }
@@ -636,6 +640,7 @@ $(function () {
         toggle.addEventListener('click', openSidebar);
         closeButton?.addEventListener('click', closeSidebar);
         backdrop.addEventListener('click', closeSidebar);
+        document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeSidebar(); });
 
         let touchStartX = 0;
         sidebar.addEventListener('touchstart', (event) => {
@@ -664,8 +669,16 @@ $(function () {
     // ====== 新建 / 重命名 / 删除功能 ======
     let contextNode = null;
 
-    window.closeModal = function (id) { document.getElementById(id).classList.remove('active'); };
-    function openModal(id) { document.getElementById(id).classList.add('active'); }
+    let modalReturnFocus = null;
+    window.closeModal = function (id) {
+        document.getElementById(id).classList.remove('active');
+        modalReturnFocus?.focus?.();
+        modalReturnFocus = null;
+    };
+    function openModal(id) {
+        modalReturnFocus = document.activeElement;
+        document.getElementById(id).classList.add('active');
+    }
 
     function getSelectedDirPath() {
         const sel = tree.jstree('get_selected', true);
@@ -790,7 +803,7 @@ $(function () {
                 if (currentFile && (currentFile.path === filePath || filePath.startsWith(currentFile.path + '/'))) {
                     destroyActiveEditor();
                     currentFile = null; isDirty = false;
-                    $('#vditor-container').html('<div class="empty-state"><div class="empty-state-icon">📝</div><h3>选择文件开始编辑</h3><p>从左侧选择一个文件，或创建新文件</p></div>');
+                    $('#vditor-container').html('<div class="empty-state"><div class="empty-state-icon"><svg class="i" aria-hidden="true"><use href="#i-file-text"/></svg></div><h3>选择文件开始编辑</h3><p>从左侧选择一个文件，或创建新文件</p></div>');
                     $('#breadcrumb').html('<span class="current">EasyNotes</span>');
                     $('#save-indicator').text('');
                 }

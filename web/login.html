@@ -21,10 +21,17 @@
     </script>
 </head>
 <body>
-    <button class="theme-toggle" id="theme-toggle" title="切换主题">☀</button>
+<!-- 图标: Lucide (ISC) -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="i-logo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.376 3.622a1 1 0 0 1 3.002 3.002L7.368 18.635a2 2 0 0 1-.855.506l-2.872.838a.5.5 0 0 1-.62-.62l.838-2.872a2 2 0 0 1 .506-.854z"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></symbol>
+    <symbol id="i-monitor" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="14" x="2" y="3" rx="2"/><path d="M8 21h8M12 17v4"/></symbol>
+</svg>
+    <button class="theme-toggle" id="theme-toggle" title="切换主题 (亮/暗/自动)" aria-label="切换主题"><svg class="i" aria-hidden="true"><use href="#i-sun"/></svg></button>
     <div class="login-container">
         <div class="brand-area">
-            <div class="brand-logo">📝</div>
+            <div class="brand-logo"><svg class="i" aria-hidden="true"><use href="#i-logo"/></svg></div>
             <div class="brand-name">EasyNotes</div>
             <div class="brand-tagline">简洁安全的笔记编辑器</div>
         </div>
@@ -41,7 +48,7 @@
                     <input type="password" id="password" name="password" placeholder="请输入密码" autocomplete="current-password" required>
                 </div>
                 <button type="submit" class="login-button" id="login-btn">登录</button>
-                <div class="error-message" id="error-msg"></div>
+                <div class="error-message" id="error-msg" role="alert"></div>
             </form>
         </div>
 
