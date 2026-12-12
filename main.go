@@ -26,6 +26,9 @@ var (
 	jwtSecret     []byte
 	adminUsername string
 	adminPassword string
+	// MCP 接入用的长期 API token，为空则不启用对应权限；两者都为空时不注册 /mcp。
+	mcpWriteToken string
+	mcpReadToken  string
 )
 
 type FileInfo struct {
@@ -93,6 +96,18 @@ func loadConfiguration() error {
 	} else {
 		return fmt.Errorf("please set ADMIN_PASSWORD or ADMIN_PASSWORD_HASH environment variable")
 	}
+
+	mcpWriteToken = os.Getenv("MCP_TOKEN")
+	mcpReadToken = os.Getenv("MCP_READONLY_TOKEN")
+	if err := validateMCPToken("MCP_TOKEN", mcpWriteToken); err != nil {
+		return err
+	}
+	if err := validateMCPToken("MCP_READONLY_TOKEN", mcpReadToken); err != nil {
+		return err
+	}
+	if mcpWriteToken != "" && mcpWriteToken == mcpReadToken {
+		return fmt.Errorf("MCP_TOKEN and MCP_READONLY_TOKEN must differ")
+	}
 	return nil
 }
 
@@ -145,6 +160,9 @@ func newRouter() *gin.Engine {
 	router.GET("/sw.js", serveEmbeddedFile(webFiles, "sw.js"))
 	router.GET("/assets/*filepath", gin.WrapH(http.StripPrefix("/assets", assetFiles)))
 	router.POST("/api/login", loginHandler)
+	if mcpWriteToken != "" || mcpReadToken != "" {
+		router.Any("/mcp", gin.WrapH(newMCPHandler(mcpWriteToken, mcpReadToken)))
+	}
 	router.GET("/api/check-auth", checkAuthHandler)
 
 	// 需要认证的路由组

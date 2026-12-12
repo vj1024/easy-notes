@@ -11,6 +11,7 @@ A simple and secure web-based note editor built with Go and Gin framework. Featu
 - **Safe Storage** - Symlink-safe paths, atomic saves, and a 50 MB request limit
 - **Offline Embedded Assets** - Application and third-party assets are embedded in the binary
 - **Mobile Ready** - Touch file actions, responsive editors, offline shell, and installable PWA
+- **MCP Server** - Let AI agents (Claude Code, Cursor, Codex, ...) search, read, create and update notes
 
 Embedded editor dependencies are pinned for reproducible offline builds:
 
@@ -56,6 +57,8 @@ Configure via environment variables:
 | `ADMIN_USERNAME` | Admin username | `admin` |
 | `ADMIN_PASSWORD` | Admin password (plaintext, for development) | (required) |
 | `ADMIN_PASSWORD_HASH` | Admin password hash (bcrypt, for production) | (optional) |
+| `MCP_TOKEN` | Read-write API token for the `/mcp` endpoint (≥ 32 chars) | (disabled) |
+| `MCP_READONLY_TOKEN` | Read-only API token for the `/mcp` endpoint (≥ 32 chars) | (disabled) |
 
 **Note:** For production, use `ADMIN_PASSWORD_HASH` instead of `ADMIN_PASSWORD`. Generate hash with:
 ```bash
@@ -88,6 +91,32 @@ Embedded pages and assets use strong content-based `ETag` values. Browsers keep
 the local copy and revalidate it with the server; unchanged files receive a
 bodyless HTTP `304 Not Modified`, while changed files get a new ETag and are
 downloaded normally.
+
+## MCP Server
+
+When `MCP_TOKEN` or `MCP_READONLY_TOKEN` is set, a [Model Context Protocol](https://modelcontextprotocol.io)
+endpoint is served at `/mcp` (Streamable HTTP, stateless). Generate a token with `openssl rand -hex 32`;
+rotate it by changing the variable and restarting. Always expose it over HTTPS.
+
+| Tool | Token | Description |
+|------|-------|-------------|
+| `search_notes` | read | Keyword search over paths and content, returns snippets |
+| `list_notes` | read | Recursively list a directory |
+| `read_note` | read | Read a text note and its `version` |
+| `create_note` | write | Create a note; fails if it already exists |
+| `update_note` | write | Replace a note; requires `base_version` from `read_note` to avoid overwriting concurrent edits |
+
+Deleting and renaming are intentionally not exposed. Hidden files/folders and symlinks are skipped.
+
+Connect from Claude Code:
+
+```bash
+claude mcp add --transport http notes https://notes.example.com/mcp \
+  --header "Authorization: Bearer $MCP_TOKEN"
+```
+
+Other clients (Cursor, Codex, ...) take the same URL and `Authorization` header in their MCP config.
+Web clients that only support OAuth connectors (e.g. claude.ai, ChatGPT) are not supported yet.
 
 ## API Endpoints
 

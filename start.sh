@@ -14,4 +14,8 @@ export ADMIN_PASSWORD='admin'
 # 或者使用密码哈希（推荐生产环境使用）
 #export ADMIN_PASSWORD_HASH='$2a$10$your-bcrypt-hash-here'
 
+# MCP 接入 token（可选，至少 32 位，生成：openssl rand -hex 32）
+#export MCP_TOKEN=''
+#export MCP_READONLY_TOKEN=''
+
 go mod tidy && go build . && ./easy-notes
