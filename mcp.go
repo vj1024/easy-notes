@@ -23,7 +23,7 @@ const (
 	mcpScopeRead     = "notes:read"
 	mcpScopeWrite    = "notes:write"
 	mcpMinTokenLen   = 32
-	mcpMaxReadBytes  = 1 << 20 // 单篇笔记返回给 Agent 的上限，避免撑爆上下文
+	mcpMaxReadBytes  = maxSearchFileBytes // 单篇笔记返回给 Agent 的上限，避免撑爆上下文
 	mcpMaxListItems  = 2000
 	mcpMaxSearchHits = 100
 	mcpSnippetRunes  = 160
@@ -77,8 +77,9 @@ func newMCPServer(writable bool) *mcp.Server {
 	closedWorld := new(bool)
 
 	mcp.AddTool(server, &mcp.Tool{
-		Name:        "search_notes",
-		Description: "按关键字搜索笔记，同时匹配文件名和正文（不区分大小写，空格分隔的多个关键字需全部命中）。返回路径和命中行片段。",
+		Name: "search_notes",
+		Description: "按关键字搜索笔记，不区分大小写；空格分隔的多个关键字须全部出现在路径或正文中。" +
+			"结果按相关度排序（文件名 > Markdown 首行标题 > 目录名 > 正文出现次数，同分时较新的在前），返回路径、命中行号和片段。",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: closedWorld},
 	}, mcpSearchNotes)
 
@@ -120,7 +121,8 @@ type searchNotesInput struct {
 
 type noteMatch struct {
 	Path    string `json:"path"`
-	Snippet string `json:"snippet,omitempty" jsonschema:"正文中第一处命中的行；仅文件名命中时为空"`
+	Line    int    `json:"line,omitzero" jsonschema:"片段所在行号（从 1 开始）；仅路径命中时省略"`
+	Snippet string `json:"snippet,omitempty" jsonschema:"正文中第一处命中附近的内容；仅路径命中时为空"`
 }
 
 type searchNotesOutput struct {
@@ -139,64 +141,19 @@ func mcpSearchNotes(_ context.Context, _ *mcp.CallToolRequest, in searchNotesInp
 	}
 	limit = min(limit, mcpMaxSearchHits)
 
-	out := searchNotesOutput{Results: []noteMatch{}}
-	err := walkNotes(baseDir, func(rel string, d fs.DirEntry) error {
-		if d.IsDir() {
-			return nil
-		}
-		match, ok := matchNote(filepath.Join(baseDir, rel), rel, keywords)
-		if !ok {
-			return nil
-		}
-		if len(out.Results) == limit {
-			out.Truncated = true
-			return fs.SkipAll
+	hits, err := searchNoteFiles(baseDir, keywords, true)
+	if err != nil {
+		return nil, searchNotesOutput{}, err
+	}
+	out := searchNotesOutput{Results: []noteMatch{}, Truncated: len(hits) > limit}
+	for _, hit := range hits[:min(limit, len(hits))] {
+		match := noteMatch{Path: hit.Path}
+		if hit.contentKeyword != "" {
+			match.Line, match.Snippet = snippetFor(filepath.Join(baseDir, hit.Path), hit.contentKeyword, mcpSnippetRunes)
 		}
 		out.Results = append(out.Results, match)
-		return nil
-	})
-	return nil, out, err
-}
-
-// matchNote 要求每个关键字出现在路径或正文中；路径已全部命中时不读取正文。
-func matchNote(fullPath, rel string, keywords []string) (noteMatch, bool) {
-	lowerRel := strings.ToLower(rel)
-	rest := slices.DeleteFunc(slices.Clone(keywords), func(kw string) bool { return strings.Contains(lowerRel, kw) })
-	if len(rest) == 0 {
-		return noteMatch{Path: rel}, true
 	}
-	if !isSupportedTextFile(rel) {
-		return noteMatch{}, false
-	}
-	info, err := os.Stat(fullPath)
-	if err != nil || info.Size() > mcpMaxReadBytes {
-		return noteMatch{}, false
-	}
-	content, err := os.ReadFile(fullPath)
-	if err != nil {
-		return noteMatch{}, false
-	}
-	lowerContent := strings.ToLower(string(content))
-	for _, kw := range rest {
-		if !strings.Contains(lowerContent, kw) {
-			return noteMatch{}, false
-		}
-	}
-	match := noteMatch{Path: rel}
-	for line := range strings.Lines(string(content)) {
-		if strings.Contains(strings.ToLower(line), rest[0]) {
-			match.Snippet = truncateRunes(strings.TrimSpace(line), mcpSnippetRunes)
-			break
-		}
-	}
-	return match, true
-}
-
-func truncateRunes(s string, n int) string {
-	if r := []rune(s); len(r) > n {
-		return string(r[:n]) + "…"
-	}
-	return s
+	return nil, out, nil
 }
 
 type listNotesInput struct {
@@ -231,29 +188,6 @@ func mcpListNotes(_ context.Context, _ *mcp.CallToolRequest, in listNotesInput) 
 		return nil
 	})
 	return nil, out, err
-}
-
-// walkNotes 遍历 root 下的条目，跳过隐藏文件/目录和符号链接；fn 收到相对 root 的路径。
-func walkNotes(root string, fn func(rel string, d fs.DirEntry) error) error {
-	return filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if path == root {
-			return nil
-		}
-		if strings.HasPrefix(d.Name(), ".") || d.Type()&fs.ModeSymlink != 0 {
-			if d.IsDir() {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		rel, err := filepath.Rel(root, path)
-		if err != nil {
-			return err
-		}
-		return fn(filepath.ToSlash(rel), d)
-	})
 }
 
 // notePath 把绝对路径转换为相对知识库根目录、以 / 分隔的路径。

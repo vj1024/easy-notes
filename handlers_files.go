@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"path"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -194,118 +195,71 @@ func performSearch(c *gin.Context, rootPath, searchTerm string) {
 		State: &NodeState{Opened: true}, // 默认展开
 	}
 
-	err := filepath.Walk(rootPath, func(path string, info os.FileInfo, err error) error {
-		if err != nil {
-			return err
-		}
-
-		// 跳过目录和隐藏文件
-		if info.IsDir() || strings.HasPrefix(info.Name(), ".") {
-			return nil
-		}
-
-		// 检查文件名是否包含所有关键字
-		filenameMatched := true
-		for _, keyword := range keywords {
-			if !strings.Contains(strings.ToLower(info.Name()), strings.ToLower(keyword)) {
-				filenameMatched = false
-				break
-			}
-		}
-
-		// 仅当搜索词以 / 开头且文件名未匹配时，才读取文件内容。
-		contentMatched := false
-		if searchContent && !filenameMatched && isSupportedTextFile(info.Name()) {
-			content, err := os.ReadFile(path)
-			if err != nil {
-				// 如果无法读取文件内容，跳过
-				return nil
-			}
-
-			// 检查文件内容是否包含所有关键字
-			contentStr := strings.ToLower(string(content))
-			contentMatched = true
-			for _, keyword := range keywords {
-				if !strings.Contains(contentStr, strings.ToLower(keyword)) {
-					contentMatched = false
-					break
-				}
-			}
-		}
-
-		// 如果文件名或内容匹配所有关键字，添加到树形结构中
-		matched := filenameMatched || contentMatched
-
-		if matched {
-			relPath, err := filepath.Rel(rootPath, path)
-			if err != nil {
-				return err
-			}
-
-			// 构建路径，确保使用正斜杠
-			relPath = filepath.ToSlash(relPath)
-
-			// 分割路径，构建树形结构
-			parts := strings.Split(relPath, "/")
-
-			currentNode := rootNode
-			// 遍历路径的每个部分，创建目录节点
-			for i, part := range parts {
-				if i == len(parts)-1 { // 最后一个是文件名
-					break
-				}
-
-				// 查找或创建目录节点
-				childFound := false
-				for _, child := range currentNode.Children {
-					if child.Text == part {
-						currentNode = child
-						childFound = true
-						break
-					}
-				}
-
-				if !childFound {
-					newDirNode := &SearchResult{
-						ID:    "search-dir-" + filepath.Join(parts[:i+1]...),
-						Text:  part,
-						Type:  "folder",
-						Icon:  "jstree-folder",
-						Path:  filepath.Join(parts[:i+1]...),
-						State: &NodeState{Opened: true}, // 展开目录节点
-					}
-					currentNode.Children = append(currentNode.Children, newDirNode)
-					currentNode = newDirNode
-				} else {
-					// 如果节点已存在，确保它是展开的
-					if currentNode.State == nil {
-						currentNode.State = &NodeState{Opened: true}
-					} else {
-						currentNode.State.Opened = true
-					}
-				}
-			}
-
-			// 添加文件节点到最后一个目录
-			fileNode := &SearchResult{
-				ID:   "search-file-" + relPath,
-				Text: info.Name(),
-				Type: "file",
-				Icon: "jstree-file",
-				Path: relPath,
-			}
-			currentNode.Children = append(currentNode.Children, fileNode)
-		}
-
-		return nil
-	})
-
+	// 文件名搜索只看文件名；"/" 开头时每个关键字出现在路径或正文中即可。隐藏文件和符号链接不参与搜索。
+	for i, keyword := range keywords {
+		keywords[i] = strings.ToLower(keyword)
+	}
+	hits, err := searchNoteFiles(rootPath, keywords, searchContent)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, DirectoryResponse{
 			Success: false,
 			Message: "搜索过程中发生错误: " + err.Error(),
 		})
 		return
+	}
+
+	for _, hit := range hits {
+		relPath := hit.Path
+		// 分割路径，构建树形结构
+		parts := strings.Split(relPath, "/")
+
+		currentNode := rootNode
+		// 遍历路径的每个部分，创建目录节点
+		for i, part := range parts {
+			if i == len(parts)-1 { // 最后一个是文件名
+				break
+			}
+
+			// 查找或创建目录节点
+			childFound := false
+			for _, child := range currentNode.Children {
+				if child.Text == part {
+					currentNode = child
+					childFound = true
+					break
+				}
+			}
+
+			if !childFound {
+				newDirNode := &SearchResult{
+					ID:    "search-dir-" + filepath.Join(parts[:i+1]...),
+					Text:  part,
+					Type:  "folder",
+					Icon:  "jstree-folder",
+					Path:  filepath.Join(parts[:i+1]...),
+					State: &NodeState{Opened: true}, // 展开目录节点
+				}
+				currentNode.Children = append(currentNode.Children, newDirNode)
+				currentNode = newDirNode
+			} else {
+				// 如果节点已存在，确保它是展开的
+				if currentNode.State == nil {
+					currentNode.State = &NodeState{Opened: true}
+				} else {
+					currentNode.State.Opened = true
+				}
+			}
+		}
+
+		// 添加文件节点到最后一个目录
+		fileNode := &SearchResult{
+			ID:   "search-file-" + relPath,
+			Text: path.Base(relPath),
+			Type: "file",
+			Icon: "jstree-file",
+			Path: relPath,
+		}
+		currentNode.Children = append(currentNode.Children, fileNode)
 	}
 
 	// 如果根节点没有任何子节点，返回空数组
