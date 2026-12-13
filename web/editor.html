@@ -173,6 +173,19 @@
     </div>
 </div>
 
+<!-- 保存冲突弹窗 -->
+<div class="modal-overlay" id="modal-conflict">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-conflict-title" aria-describedby="conflict-message">
+        <h3 id="modal-conflict-title">保存冲突</h3>
+        <p class="delete-message" id="conflict-message"></p>
+        <div class="modal-actions">
+            <button class="btn-cancel" id="btn-conflict-theirs">用其他端的版本</button>
+            <button class="btn-danger-confirm" id="btn-conflict-mine">用我的覆盖</button>
+            <button class="btn-confirm" id="btn-conflict-manual">手动合并</button>
+        </div>
+    </div>
+</div>
+
 <script src="/assets/vendor/jquery/jquery.min.js"></script>
 <script src="/assets/vendor/jstree/jstree.min.js"></script>
 <script src="/assets/vendor/vditor/dist/index.min.js"></script>

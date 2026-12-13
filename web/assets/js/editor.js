@@ -84,6 +84,8 @@ $(function () {
     let currentFile = null;
     let saveInterval = null;
     let isDirty = false;
+    let conflictPending = false; // 有未解决的保存冲突时暂停自动保存
+    let pendingConflict = null;
     let lastSaveTime = null;
     let isResizing = false;
     let deferredInstallPrompt = null;
@@ -153,7 +155,7 @@ $(function () {
                 statusCode: {
                     401: function () { handleUnauthorized(); reject('未授权'); }
                 },
-                success: function (data, ts, xhr) { resolve(data, ts, xhr); },
+                success: function (data, ts, xhr) { resolve(options.withXhr ? { data, xhr } : data); },
                 error: function (xhr, ts, err) {
                     if (xhr.status === 401) handleUnauthorized();
                     reject(xhr, ts, err);
@@ -260,7 +262,7 @@ $(function () {
         if (!checkAuth()) return;
         if (isDirty && currentFile && hasActiveEditor()) {
             if (confirm('当前文件有未保存的更改，是否先保存？')) {
-                saveCurrentFile().then(() => loadNewFile(node)).catch(() => loadNewFile(node));
+                saveCurrentFile().then(() => loadNewFile(node)).catch((e) => { if (e?.status !== 409) loadNewFile(node); });
             } else { loadNewFile(node); }
         } else { loadNewFile(node); }
     }
@@ -269,9 +271,15 @@ $(function () {
         if (!checkAuth()) return;
         if (isDirty && currentFile && hasActiveEditor()) {
             if (confirm('当前文件有未保存的更改，是否先保存？')) {
-                saveCurrentFile().then(() => loadNewFileByPath(filePath, fileName)).catch(() => loadNewFileByPath(filePath, fileName));
+                saveCurrentFile().then(() => loadNewFileByPath(filePath, fileName)).catch((e) => { if (e?.status !== 409) loadNewFileByPath(filePath, fileName); });
             } else { loadNewFileByPath(filePath, fileName); }
         } else { loadNewFileByPath(filePath, fileName); }
+    }
+
+    // 读取笔记内容及其版本号（保存时作为三方合并的基准）
+    function fetchNote(filePath) {
+        return authAjax({ url: BASE_URL + `/api/files/${filePath}`, method: 'GET', dataType: 'text', withXhr: true })
+            .then(({ data, xhr }) => ({ content: data, version: xhr.getResponseHeader('X-Note-Version') }));
     }
 
     function loadNewFile(node) {
@@ -280,11 +288,11 @@ $(function () {
         updateBreadcrumb(filePath, false);
         $('#vditor-container').html('<div class="loading">加载中...</div>');
         $('#status-left').text('加载中...');
-        authAjax({ url: BASE_URL + `/api/files/${filePath}`, method: 'GET', dataType: 'text' })
-            .then(function (content) {
-                currentFile = { id: node.id, name: node.text, path: filePath };
+        fetchNote(filePath)
+            .then(function (note) {
+                currentFile = { id: node.id, name: node.text, path: filePath, version: note.version };
                 const savedPosition = getFileScrollPosition(filePath);
-                initEditor(content, savedPosition, filePath);
+                initEditor(note.content, savedPosition, filePath);
                 $('#status-left').text('就绪');
                 isDirty = false;
             })
@@ -300,11 +308,11 @@ $(function () {
         updateBreadcrumb(filePath, false);
         $('#vditor-container').html('<div class="loading">加载中...</div>');
         $('#status-left').text('加载中...');
-        authAjax({ url: BASE_URL + `/api/files/${filePath}`, method: 'GET', dataType: 'text' })
-            .then(function (content) {
-                currentFile = { id: 'search-' + filePath, name: fileName, path: filePath };
+        fetchNote(filePath)
+            .then(function (note) {
+                currentFile = { id: 'search-' + filePath, name: fileName, path: filePath, version: note.version };
                 const savedPosition = getFileScrollPosition(filePath);
-                initEditor(content, savedPosition, filePath);
+                initEditor(note.content, savedPosition, filePath);
                 $('#status-left').text('就绪');
                 isDirty = false;
             })
@@ -410,12 +418,14 @@ $(function () {
 
     window.addEventListener('online', () => {
         updateNetworkStatus();
-        if (isDirty && currentFile && hasActiveEditor()) saveCurrentFile().catch(() => {});
+        if (canAutoSave()) saveCurrentFile().catch(() => {});
     });
     window.addEventListener('offline', updateNetworkStatus);
 
     function initEditor(content, savedPosition = null, filePath = '') {
         destroyActiveEditor();
+        conflictPending = false;
+        pendingConflict = null;
         if (!isMarkdownFile(filePath)) {
             initTextEditor(content, savedPosition, filePath);
             return;
@@ -539,12 +549,35 @@ $(function () {
     function startAutoSave() {
         clearSaveInterval();
         saveInterval = setInterval(() => {
-            if (isDirty && currentFile && hasActiveEditor()) saveCurrentFile().catch(() => {});
+            if (canAutoSave()) saveCurrentFile().catch(() => {});
         }, 3000);
     }
 
     function clearSaveInterval() { if (saveInterval) { clearInterval(saveInterval); saveInterval = null; } }
 
+    // 冲突未解决、或编辑器里还有冲突标记时不自动保存（Ctrl+S 仍可手动保存）
+    function canAutoSave() {
+        return isDirty && currentFile && hasActiveEditor() && !conflictPending && !hasConflictMarkers(getEditorValue());
+    }
+
+    function hasConflictMarkers(text) {
+        return /^<{7} [^\n]*\n[\s\S]*?^={7}\r?\n[\s\S]*?^>{7} /m.test(text);
+    }
+
+    function getEditorValue() {
+        return vditor ? vditor.getValue() : aceEditor.getValue();
+    }
+
+    // 用服务器端的内容（合并结果或其他端的修改）替换编辑器内容，文本编辑器尽量保留光标位置
+    function setEditorValue(content) {
+        if (vditor) { vditor.setValue(content); return; }
+        const cursor = aceEditor.getCursorPosition();
+        aceEditor.setValue(content, -1);
+        aceEditor.moveCursorToPosition(cursor);
+        aceEditor.clearSelection();
+    }
+
+    // 保存时带上基准版本：其他端修改过时由服务器三方合并，无法合并返回 409
     function saveCurrentFile() {
         return new Promise((resolve, reject) => {
             if (!currentFile || !hasActiveEditor()) { reject('没有文件可保存'); return; }
@@ -553,21 +586,86 @@ $(function () {
                 reject('当前处于离线状态');
                 return;
             }
-            const content = vditor ? vditor.getValue() : aceEditor.getValue();
+            const file = currentFile;
+            const content = getEditorValue();
+            const headers = file.version ? { 'X-Base-Version': file.version } : {};
             updateSaveIndicator('', '保存中...', '⟳');
-            authAjax({ url: BASE_URL + `/api/files/${currentFile.path}`, method: 'POST', contentType: 'text/plain', data: content })
-                .then(function () {
-                    isDirty = false;
+            authAjax({ url: BASE_URL + `/api/files/${file.path}`, method: 'POST', contentType: 'text/plain', data: content, headers, dataType: 'json' })
+                .then(function (res) {
+                    if (file !== currentFile) { resolve(); return; } // 保存期间已切换到其他文件
+                    const typedSince = getEditorValue() !== content;
+                    if (res.merged && !typedSince) setEditorValue(res.content);
+                    // 保存期间又有输入：以本次提交的内容为基准，下次保存再与服务器合并
+                    file.version = res.merged && typedSince ? res.own_version : res.version;
+                    isDirty = typedSince;
                     lastSaveTime = new Date();
-                    updateSaveIndicator('saved', '✓ 已保存 ' + lastSaveTime.toLocaleTimeString(), '✓');
+                    const time = lastSaveTime.toLocaleTimeString();
+                    if (typedSince) updateSaveIndicator('dirty', '● 未保存', '●');
+                    else if (res.merged) updateSaveIndicator('saved', '✓ 已合并其他端的修改 ' + time, '✓');
+                    else updateSaveIndicator('saved', '✓ 已保存 ' + time, '✓');
                     resolve();
                 })
                 .catch(function (e) {
-                    if (e.status !== 401) updateSaveIndicator('failed', '保存失败，请检查网络', '!');
+                    if (e.status === 409 && file === currentFile && e.responseJSON) {
+                        showSaveConflict(e.responseJSON);
+                    } else if (e.status !== 401) {
+                        updateSaveIndicator('failed', '保存失败，请检查网络', '!');
+                    }
                     reject(e);
                 });
         });
     }
+
+    // ====== 保存冲突 ======
+    function showSaveConflict(conflict) {
+        conflictPending = true;
+        pendingConflict = conflict;
+        updateSaveIndicator('failed', '⚠ 保存冲突，更改尚未保存', '!');
+        $('#conflict-message').text(conflict.base_missing
+            ? '这篇笔记已在其他地方被修改，服务器上也找不到你开始编辑时的版本，无法自动合并。'
+            : '这篇笔记已在其他地方被修改，并且和你改到了同一处，无法自动合并。');
+        openModal('modal-conflict');
+    }
+
+    function resolveConflict(choice) {
+        const conflict = pendingConflict;
+        closeModal('modal-conflict');
+        if (!conflict || !currentFile || !hasActiveEditor()) return;
+        pendingConflict = null;
+        conflictPending = false;
+        currentFile.version = conflict.version; // 之后以服务器当前版本为基准保存
+        if (choice === 'theirs') {
+            setEditorValue(conflict.current);
+            isDirty = false;
+            updateSaveIndicator('saved', '✓ 已改用其他端的版本', '✓');
+        } else if (choice === 'mine') {
+            isDirty = true;
+            saveCurrentFile().catch(() => {});
+        } else {
+            setEditorValue(conflict.marked);
+            isDirty = true;
+            updateSaveIndicator('dirty', '● 删除冲突标记后自动保存（Ctrl+S 立即保存）', '●');
+        }
+    }
+
+    $('#btn-conflict-theirs').on('click', () => resolveConflict('theirs'));
+    $('#btn-conflict-mine').on('click', () => resolveConflict('mine'));
+    $('#btn-conflict-manual').on('click', () => resolveConflict('manual'));
+
+    // 回到页面时同步其他端的修改；本地有未保存修改时不打断编辑，交给保存时合并
+    function syncIfStale() {
+        const file = currentFile;
+        if (!file?.version || isDirty || conflictPending || !hasActiveEditor() || !navigator.onLine) return;
+        fetchNote(file.path).then(function (note) {
+            if (file !== currentFile || isDirty || !note.version || note.version === file.version) return;
+            setEditorValue(note.content);
+            file.version = note.version;
+            isDirty = false;
+            updateSaveIndicator('saved', '↻ 已同步其他端的修改 ' + new Date().toLocaleTimeString(), '↻');
+        }).catch(() => {});
+    }
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') syncIfStale(); });
+    window.addEventListener('focus', syncIfStale);
 
     // Ctrl+S
     $(document).on('keydown', function (e) {

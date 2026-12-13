@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io"
@@ -101,6 +102,12 @@ func handleFileUpload(c *gin.Context) {
 		return
 	}
 
+	if baseVersion := c.GetHeader(baseVersionHeader); baseVersion != "" &&
+		c.ContentType() != "multipart/form-data" && isSupportedTextFile(fullPath) {
+		saveTextWithBase(c, fullPath, requestPath, baseVersion)
+		return
+	}
+
 	if c.ContentType() == "multipart/form-data" {
 		file, err := c.FormFile("file")
 		if err != nil {
@@ -129,6 +136,61 @@ func handleFileUpload(c *gin.Context) {
 		Success: true,
 		Message: "File uploaded successfully",
 	})
+}
+
+// saveResponse 是带基准版本保存成功时的响应。
+type saveResponse struct {
+	Path       string `json:"path"`
+	Success    bool   `json:"success"`
+	Message    string `json:"message"`
+	Version    string `json:"version"`
+	Merged     bool   `json:"merged,omitzero"`
+	Content    string `json:"content,omitempty"`     // 合并后的完整内容，仅 Merged 时返回
+	OwnVersion string `json:"own_version,omitempty"` // 本次提交内容的版本，仅 Merged 时返回
+}
+
+// conflictResponse 是无法自动合并时的 409 响应，本次内容没有写入。
+type conflictResponse struct {
+	Success     bool   `json:"success"`
+	Message     string `json:"message"`
+	Version     string `json:"version"` // 服务器当前版本
+	Current     string `json:"current"` // 服务器当前内容
+	Marked      string `json:"marked"`  // 带冲突标记的内容
+	BaseMissing bool   `json:"base_missing,omitzero"`
+}
+
+// saveTextWithBase 保存基于 baseVersion 修改的文本笔记：别处有修改时自动三方合并，无法合并时返回 409。
+func saveTextWithBase(c *gin.Context, fullPath, requestPath, baseVersion string) {
+	body, err := io.ReadAll(c.Request.Body)
+	if err != nil {
+		respondBodyError(c, err, "Failed to read request body")
+		return
+	}
+
+	result, err := saveNoteMerging(fullPath, baseVersion, string(body))
+	if conflict := (*mergeConflictError)(nil); errors.As(err, &conflict) {
+		c.JSON(http.StatusConflict, conflictResponse{
+			Message:     conflict.Error(),
+			Version:     conflict.CurrentVersion,
+			Current:     conflict.Current,
+			Marked:      conflict.Marked,
+			BaseMissing: conflict.BaseMissing,
+		})
+		return
+	}
+	if err != nil {
+		respondBodyError(c, err, "Failed to save file")
+		return
+	}
+
+	response := saveResponse{Path: filepath.ToSlash(requestPath), Success: true, Message: "File saved", Version: result.Version}
+	if result.Merged {
+		response.Merged = true
+		response.Content = result.Content
+		response.OwnVersion = contentVersion(body)
+	}
+	c.Header(noteVersionHeader, result.Version)
+	c.JSON(http.StatusOK, response)
 }
 
 func listDirectory(c *gin.Context, dirPath string) {
@@ -165,6 +227,17 @@ func serveFile(c *gin.Context, fullPath, requestPath string) {
 		return
 	}
 
+	// 文本笔记附带版本号，供保存时作为合并基准；no-cache 保证每次都向服务器确认是否最新
+	if fileInfo.Mode().IsRegular() && fileInfo.Size() <= maxMergeBytes && isSupportedTextFile(fullPath) {
+		if data, err := os.ReadFile(fullPath); err == nil {
+			version := noteVersions.put(string(data))
+			c.Header(noteVersionHeader, version)
+			c.Header("ETag", `"`+version+`"`)
+			c.Header("Cache-Control", "no-cache")
+			http.ServeContent(c.Writer, c.Request, fileInfo.Name(), fileInfo.ModTime(), bytes.NewReader(data))
+			return
+		}
+	}
 	c.File(fullPath)
 }
 

@@ -2,9 +2,7 @@ package main
 
 import (
 	"context"
-	"crypto/sha256"
 	"crypto/subtle"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -13,7 +11,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync"
 
 	"github.com/modelcontextprotocol/go-sdk/auth"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -28,10 +25,6 @@ const (
 	mcpMaxSearchHits = 100
 	mcpSnippetRunes  = 160
 )
-
-// shortcut: 只串行化 MCP 自身的写入；Web 编辑器的保存不经过这把锁，
-// 两者在"校验版本→写入"之间仍有极小的竞争窗口。需要严格保证时改为按路径加锁并让 REST 写入也走它。
-var mcpWriteMu sync.Mutex
 
 // newMCPHandler 返回挂在 /mcp 的 Streamable HTTP 处理器。
 // 读写 token 能看到全部工具，只读 token 只能看到查询类工具。
@@ -106,8 +99,9 @@ func newMCPServer(writable bool) *mcp.Server {
 	}, mcpCreateNote)
 
 	mcp.AddTool(server, &mcp.Tool{
-		Name:        "update_note",
-		Description: "用新内容整体替换一篇已有笔记。base_version 必须等于最近一次 read_note 返回的 version，否则说明笔记已被别处修改，需重新读取后再改。",
+		Name: "update_note",
+		Description: "用新内容整体替换一篇已有笔记。base_version 为最近一次 read_note 返回的 version；" +
+			"若笔记在此之后被别处修改，会按行自动三方合并（结果中 merged 为 true），改动重叠无法合并时返回冲突错误且不写入，需重新读取后再改。",
 		Annotations: &mcp.ToolAnnotations{IdempotentHint: true, OpenWorldHint: closedWorld},
 	}, mcpUpdateNote)
 
@@ -211,6 +205,7 @@ type noteOutput struct {
 	Path    string `json:"path"`
 	Content string `json:"content,omitempty"`
 	Version string `json:"version" jsonschema:"内容版本号，update_note 时作为 base_version 传回"`
+	Merged  bool   `json:"merged,omitzero" jsonschema:"为 true 表示已与别处的修改自动合并，笔记内容不完全等于本次提交的内容"`
 }
 
 func mcpReadNote(_ context.Context, _ *mcp.CallToolRequest, in readNoteInput) (*mcp.CallToolResult, noteOutput, error) {
@@ -218,7 +213,7 @@ func mcpReadNote(_ context.Context, _ *mcp.CallToolRequest, in readNoteInput) (*
 	if err != nil {
 		return nil, noteOutput{}, err
 	}
-	return nil, noteOutput{Path: notePath(fullPath), Content: string(content), Version: contentVersion(content)}, nil
+	return nil, noteOutput{Path: notePath(fullPath), Content: string(content), Version: noteVersions.put(string(content))}, nil
 }
 
 func readTextNote(path string) (string, []byte, error) {
@@ -254,11 +249,6 @@ func textNotePath(path string) (string, error) {
 	return safePath(path)
 }
 
-func contentVersion(content []byte) string {
-	sum := sha256.Sum256(content)
-	return hex.EncodeToString(sum[:8])
-}
-
 type createNoteInput struct {
 	Path    string `json:"path" jsonschema:"新笔记路径，如 notes/idea.md"`
 	Content string `json:"content"`
@@ -270,8 +260,8 @@ func mcpCreateNote(_ context.Context, _ *mcp.CallToolRequest, in createNoteInput
 		return nil, noteOutput{}, err
 	}
 
-	mcpWriteMu.Lock()
-	defer mcpWriteMu.Unlock()
+	noteWriteMu.Lock()
+	defer noteWriteMu.Unlock()
 
 	if _, err := os.Lstat(fullPath); err == nil {
 		return nil, noteOutput{}, fmt.Errorf("笔记已存在: %s，修改请用 update_note", in.Path)
@@ -284,7 +274,7 @@ func mcpCreateNote(_ context.Context, _ *mcp.CallToolRequest, in createNoteInput
 	if err := atomicWrite(fullPath, strings.NewReader(in.Content), 0644); err != nil {
 		return nil, noteOutput{}, err
 	}
-	return nil, noteOutput{Path: notePath(fullPath), Version: contentVersion([]byte(in.Content))}, nil
+	return nil, noteOutput{Path: notePath(fullPath), Version: noteVersions.put(in.Content)}, nil
 }
 
 type updateNoteInput struct {
@@ -294,18 +284,16 @@ type updateNoteInput struct {
 }
 
 func mcpUpdateNote(_ context.Context, _ *mcp.CallToolRequest, in updateNoteInput) (*mcp.CallToolResult, noteOutput, error) {
-	mcpWriteMu.Lock()
-	defer mcpWriteMu.Unlock()
-
-	fullPath, current, err := readTextNote(in.Path)
+	fullPath, _, err := readTextNote(in.Path) // 校验路径、类型、大小及笔记存在
 	if err != nil {
 		return nil, noteOutput{}, err
 	}
-	if v := contentVersion(current); v != in.BaseVersion {
-		return nil, noteOutput{}, fmt.Errorf("版本冲突: 笔记当前版本为 %s，已被别处修改，请重新 read_note 后基于最新内容修改", v)
+	result, err := saveNoteMerging(fullPath, in.BaseVersion, in.Content)
+	if conflict := (*mergeConflictError)(nil); errors.As(err, &conflict) {
+		return nil, noteOutput{}, fmt.Errorf("合并冲突: %s，未写入。笔记当前版本为 %s，请重新 read_note 后基于最新内容修改", conflict.Error(), conflict.CurrentVersion)
 	}
-	if err := atomicWrite(fullPath, strings.NewReader(in.Content), 0644); err != nil {
+	if err != nil {
 		return nil, noteOutput{}, err
 	}
-	return nil, noteOutput{Path: notePath(fullPath), Version: contentVersion([]byte(in.Content))}, nil
+	return nil, noteOutput{Path: notePath(fullPath), Version: result.Version, Merged: result.Merged}, nil
 }

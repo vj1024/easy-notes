@@ -235,7 +235,7 @@ func TestMCPCreateReadUpdate(t *testing.T) {
 		t.Fatal(err)
 	}
 	isErr, msg := callTool(t, s, "update_note", map[string]any{"path": "new/dir/idea.md", "content": "v2", "base_version": note.Version}, nil)
-	if !isErr || !strings.Contains(msg, "版本冲突") {
+	if !isErr || !strings.Contains(msg, "冲突") {
 		t.Fatalf("stale update: isErr=%v msg=%q", isErr, msg)
 	}
 	if b, _ := os.ReadFile(filepath.Join(baseDir, "new/dir/idea.md")); string(b) != "edited in web" {
@@ -255,6 +255,29 @@ func TestMCPCreateReadUpdate(t *testing.T) {
 
 	if isErr, _ := callTool(t, s, "update_note", map[string]any{"path": "missing.md", "content": "x", "base_version": "x"}, nil); !isErr {
 		t.Fatal("update of missing note was accepted")
+	}
+}
+
+func TestMCPUpdateMergesConcurrentEdit(t *testing.T) {
+	url := setupMCP(t, map[string]string{"doc.md": "# 标题\n\n第一段\n\n第二段\n"})
+	s := connectMCP(t, url, testWriteToken)
+
+	var note noteOutput
+	if isErr, msg := callTool(t, s, "read_note", map[string]any{"path": "doc.md"}, &note); isErr {
+		t.Fatal(msg)
+	}
+	// Agent 读取后，Web 端改了第二段
+	if err := os.WriteFile(filepath.Join(baseDir, "doc.md"), []byte("# 标题\n\n第一段\n\n第二段（网页修改）\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	var updated noteOutput
+	args := map[string]any{"path": "doc.md", "content": "# 新标题\n\n第一段\n\n第二段\n", "base_version": note.Version}
+	if isErr, msg := callTool(t, s, "update_note", args, &updated); isErr {
+		t.Fatal(msg)
+	}
+	const want = "# 新标题\n\n第一段\n\n第二段（网页修改）\n"
+	if b, _ := os.ReadFile(filepath.Join(baseDir, "doc.md")); string(b) != want || !updated.Merged {
+		t.Fatalf("update result %+v, file %q", updated, b)
 	}
 }
 

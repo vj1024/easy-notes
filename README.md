@@ -11,6 +11,7 @@ A simple and secure web-based note editor built with Go and Gin framework. Featu
 - **Safe Storage** - Symlink-safe paths, atomic saves, and a 50 MB request limit
 - **Offline Embedded Assets** - Application and third-party assets are embedded in the binary
 - **Mobile Ready** - Touch file actions, responsive editors, offline shell, and installable PWA
+- **Merge on Save** - Concurrent edits from other tabs, devices or agents are merged line by line (diff3); overlapping edits open a conflict dialog instead of being overwritten
 - **MCP Server** - Let AI agents (Claude Code, Cursor, Codex, ...) search, read, create and update notes
 
 Embedded editor dependencies are pinned for reproducible offline builds:
@@ -104,7 +105,7 @@ rotate it by changing the variable and restarting. Always expose it over HTTPS.
 | `list_notes` | read | Recursively list a directory |
 | `read_note` | read | Read a text note and its `version` |
 | `create_note` | write | Create a note; fails if it already exists |
-| `update_note` | write | Replace a note; requires `base_version` from `read_note` to avoid overwriting concurrent edits |
+| `update_note` | write | Replace a note based on `base_version` from `read_note`; concurrent edits are merged line by line, overlapping edits are rejected |
 
 Deleting and renaming are intentionally not exposed. Hidden files/folders and symlinks are skipped.
 
@@ -132,9 +133,9 @@ Web clients that only support OAuth connectors (e.g. claude.ai, ChatGPT) are not
 - `GET /api/files?list=true` - List files in tree format
 - `GET /api/files?search=keyword` - Search file names only
 - `GET /api/files?search=/keyword` - Search file names and supported text-file contents
-- `GET /api/files/*path` - Get file content or directory listing
+- `GET /api/files/*path` - Get file content or directory listing; text notes include an `X-Note-Version` header
 - `PUT /api/files/*path` - Create or replace a file from the request body
-- `POST /api/files/*path` - Create or replace a raw-body or multipart file
+- `POST /api/files/*path` - Create or replace a raw-body or multipart file. With an `X-Base-Version` header, a text note edited elsewhere since that version is three-way merged; `409` with conflict markers when edits overlap
 - `DELETE /api/files/*path` - Delete a file or non-root folder recursively
 - `POST /api/mkdir` - Create a folder (`{"path":"folder"}`)
 - `POST /api/create-file` - Create a file (`{"path":"note.txt","content":""}`)
